@@ -1,8 +1,8 @@
-Here you'll find a list of FFmpeg encoders that FF2ppress supports, as well as the presets you can set for each encoder. Some encoders may come with extra ffmpeg parameters that the script sets automatically, they are listed here too.
+Here you'll find a list of FFmpeg encoders that FF2ppress supports, as well as the presets you can set for each encoder. Some encoders may come with extra ffmpeg parameters that the script sets automatically, they are listed here too. You can overwrite these extra parameters by [specifying them again](Parameters.md#passing-other-ffmpeg-arguments).
 
 The default video encoder is `libx265` with the `medium` preset, and the default audio encoder is `libopus` at `128`k bitrate. See the relevant [Parameters](Parameters.md) for changing encoders, presets, and the audio bitrate.
 
-Encoders and video formats are complicated, there's no easy answers for questions such as "Whats the best encoder". That question depends on your use case, your hardware, your own subjective judgment when it comes to quality and encode times, and even the capabilities of the devices expected to play your videos (for example AV1 videos can struggle to play on old-ish or weaker smartphones). I recommend trying out different encoders and their presets to come up with your own conclusion.
+Encoders and video formats are complicated, there's no easy answers for questions such as "Whats the best encoder". That question depends on your use case, your hardware, your own subjective judgment when it comes to quality and encode times, and even the capabilities of the devices expected to play your videos (for example AV1 videos can struggle to play on old-ish or weaker smartphones). I recommend trying out different encoders and their presets to come up with your own conclusion. If you want to learn more about media encoding, i recommend checking out [codecs.wiki](https://codecs.wiki/docs/video/AVC).
 
 While most modern services and apps support all of these video and audio formats, it may not always be the case. For example, last time I checked Whatsapp only supports H.264 video and AAC audio, meanwhile Discord supports everything here.
 
@@ -56,7 +56,7 @@ Extra FFmpeg parameters: `-row-mt 1`
 
 # Hardware Video Encoders
 > [!NOTE]
-> Hardware encoders lack a true 2-pass mode, so FF2ppress will only do 1 pass.
+> Hardware encoders lack a true 2-pass mode, so FF2ppress will only do 1 pass. This _may_ make hardware encoders more prone to overshooting the file size target, which will make the script [try again](Parameters.md#-retryencodingiftargetnotmet-alias--retry-bool). Is it still 1-pass if you have to try twice most of the time anyway? Who can say! One could experiment with using CBR (constant bitrate) rate control over the default VBR (variable bitrate) by using the [FFmpeg parameter](Parameters.md#passing-other-ffmpeg-arguments) `-rc cbr`, but it may not always prevent overshooting, and theres quality stability concerns with using CBR.
 
 ## NVENC (Nvidia)
 NVENC is the hardware encoder some Nvidia GPUs have. [Depending on your GPU](https://developer.nvidia.com/video-encode-decode-support-matrix), FF2ppress supports the following encoders:
@@ -68,10 +68,7 @@ These apply to all NVENC encoders:
 
 Valid presets: `p7` through `p1`, where p7 is the slowest and p1 is the fastest\
 Default preset (if no preset is specified): `p7`\
-Extra FFmpeg parameters: `-rc cbr` `-multipass fullres`
-
-> [!NOTE]
-> NVENC has a hard time hitting the file target with VBR (variable bitrate), so CBR (constant bitrate) is used instead.
+Extra FFmpeg parameters: `-multipass fullres`
 
 ## AMF (AMD)
 AMF is the hardware encoder some AMD GPUs have. [Depending on your GPU](https://www.amd.com/en/products/graphics/radeon-for-creators/video-editing.html#formats), FF2ppress supports the following encoders:
@@ -83,9 +80,6 @@ These apply to all AMF encoders:
 
 Valid presets: `speed`, `balanced`, `quality`, `high_quality`\
 Default preset (if no preset is specified): `high_quality`
-
-> [!NOTE]
-> Due to lack of hardware and testing, I decided not to include any extra arguments, such as enabling CBR like with NVENC. If you're familiar with AMF, you may [pass your own FFmpeg arguments](Parameters.md#passing-other-ffmpeg-arguments) to fit your needs.
 
 # Audio Encoders
 Available audio encoders are:

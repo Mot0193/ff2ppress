@@ -343,6 +343,11 @@ Some [hardware encoders](Encoders.md#hardware-video-encoders) don't support 10-b
 ff2ppress.ps1 -i video.mp4 -cv h264_nvenc -pix_fmt yuv420p
 ```
 
+The script may automatically add extra FFmpeg arguments when certain [encoders](Encoders.md) are selected. Since FFmpeg seems to deal with duplicate arguments by picking the last specified argument, one could overwrite ff2ppress's extra arguments by adding them again. For example, to disable `-multipass` mode (which is automatically enabled) for nvenc encoders:
+```
+ff2ppress.ps1 -i video.mp4 -cv hevc_nvenc -multipass disabled
+```
+
 ### Caveats and Limitations:
 
 - If you need to chain several options with a comma, for example when you're specifying multiple video filters with `-vf` (or `-filter:v`), you may need to put the entire comma-separated options in quotes like so:
