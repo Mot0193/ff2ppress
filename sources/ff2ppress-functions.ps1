@@ -178,7 +178,8 @@ function Write-ConsoleProgressBar {
     param(
         [Parameter(Mandatory)][double]$CurrentTime,
         [Parameter(Mandatory)][double]$EndTime,
-        [Parameter(Mandatory)][string]$ElapsedTimestamp,
+        [System.Diagnostics.Stopwatch]$Pass1Stopwatch = $null,
+        [System.Diagnostics.Stopwatch]$Pass2Stopwatch = $null,
 
         [int]$PassNumber = 1,
         [int]$BarWidth = 40,
@@ -201,6 +202,25 @@ function Write-ConsoleProgressBar {
     Write-Host "SegmentsEmpty: $PercentageCompleteRatio"
     #>
 
+    [string]$PercentageComplete = [System.Math]::Round($PercentageCompleteRatio * 100)
+    # the percentage can vary between 1 and 3 characters (1-9%; 10-99%; 100%). This adds spaces so the percentage string is always 3 characters long, so everything stays aligned and looking nice
+    $PrintPercentage = $PercentageComplete + [string]' ' * (3 - $PercentageComplete.Length)
+
+    try {
+        $Pass1ElapsedTimestamp = $Pass1Stopwatch.Elapsed.ToString('hh\:mm\:ss')
+    }
+    catch {
+        $Pass1ElapsedTimestamp = "N/A"
+    }
+
+    try {
+        $Pass2ElapsedTimestamp = $Pass2Stopwatch.Elapsed.ToString('hh\:mm\:ss')
+    }
+    catch {
+        $Pass2ElapsedTimestamp = "N/A"
+    }
+
+
     switch ($PassNumber){
         0 {
             # pass 0 is used for pass 2, but if pass 1 was skipped. For example when NVENC encoders are used
@@ -214,12 +234,7 @@ function Write-ConsoleProgressBar {
         }
     }
 
-    [string]$PercentageComplete = [System.Math]::Round($PercentageCompleteRatio * 100)
-    # the percentage can vary between 1 and 3 characters (1-9%; 10-99%; 100%). This adds spaces so the percentage string is always 3 characters long, so everything stays aligned and looking nice
-    $PrintPercentage = $PercentageComplete + [string]' ' * (3 - $PercentageComplete.Length)
-
-
-    Write-Host -NoNewline ("`r{0}▏{1}% Pass {2} | Elapsed: {3}" -f $ProgressBar, $PrintPercentage, $PassNumber, $ElapsedTimestamp)
+    Write-Host -NoNewline ("`r{0}▏{1}% | Pass 1: {2} | Pass 2: {3}" -f $ProgressBar, $PrintPercentage, $Pass1ElapsedTimestamp, $Pass2ElapsedTimestamp)
     #Write-Host -NoNewline ("`r{0}▏{1}% Pass {2}" -f $ProgressBar, $PrintPercentage, $PassNumber)
 }
 
@@ -228,6 +243,8 @@ function Invoke-FFmpeg {
         [Parameter(Mandatory)][System.Collections.Generic.List[string]]$FFmpegArgList,
         [Parameter(Mandatory)][double]$VideoDuration,
         [Parameter(Mandatory)][int]$PassNumber,
+        [System.Diagnostics.Stopwatch]$Pass1Stopwatch = $null,
+        [System.Diagnostics.Stopwatch]$Pass2Stopwatch = $null,
         [bool]$UseProgressBar = $true
     )
     
@@ -259,8 +276,6 @@ function Invoke-FFmpeg {
             $null = $FFmpeg_Process.Start()
             $FFmpeg_Process.BeginErrorReadLine()
 
-            # start a stopwatch to print the elapsed time on the loading bar
-            $ElapsedTime_Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             $HighestCurrentTime = 0
             while (-not $FFmpeg_Process.StandardOutput.EndOfStream){
                 $StdOut_Line = $FFmpeg_Process.StandardOutput.ReadLine()
@@ -275,7 +290,7 @@ function Invoke-FFmpeg {
                         $CurrentTime = $HighestCurrentTime
                     } else { $HighestCurrentTime = $CurrentTime }
 
-                    Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -ElapsedTimestamp $ElapsedTime_Stopwatch.Elapsed.ToString('hh\:mm\:ss')
+                    Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
                 }
             }
             $FFmpeg_Process.WaitForExit()

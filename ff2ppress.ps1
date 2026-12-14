@@ -340,7 +340,7 @@ while (1){
                 exit 1
             }
             1 {
-                Write-Warning "Overwriting existing file: `'$FinalOutputFile`'."
+                Write-Warning "Overwriting existing file on the 2nd pass."
                 $FFmpegArg_JustTrimming.Add("-y")
                 $FFmpegArg_Pass1.Add("-y")
                 $FFmpegArg_Pass2.Add("-y")
@@ -519,8 +519,16 @@ while (1){
             $ProgressBarPass++ # advance to pass 1. If the encoder is Skip1Pass, $ProgressBarPass remains 0, which is what we want for Write-ConsoleProgressBar or Invoke-FFmpeg
             
             if (-not(($EncodingAttempts -gt 0) -and $ReusePassLog)){
-                $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass1 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -UseProgressBar $UseProgressBar
-            } else { Write-Host "Reusing previous pass log file" }
+                
+                $Pass1Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+                $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass1 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -UseProgressBar $UseProgressBar
+                $Pass1Stopwatch.Stop()
+
+            } 
+            else { 
+                Write-Host "Reusing previous pass log file"
+                $Pass1Stopwatch = $null # null the pass1 stopwatch so the progress bar wont show the initial's pass time. This will make it show "N/A" instead
+            }
 
             if ($FFmpegExitCode -ne 0) {
                 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $PassLogDir
@@ -530,7 +538,10 @@ while (1){
             $ProgressBarPass++ # advance to pass 2
         }
 
-        $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass2 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -UseProgressBar $UseProgressBar
+        $Pass2Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass2 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch -UseProgressBar $UseProgressBar
+        $Pass2Stopwatch.Stop()
+
         if ($FFmpegExitCode -ne 0) {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $PassLogDir
             exit $FFmpegExitCode
