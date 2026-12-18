@@ -1,19 +1,23 @@
 Here you'll find a list of FFmpeg encoders that FF2ppress supports, as well as the presets you can set for each encoder. Some encoders may come with extra ffmpeg parameters that the script sets automatically, they are listed here too. You can overwrite these extra parameters by [specifying them again](Parameters.md#passing-other-ffmpeg-arguments).
 
-The default video encoder is `libx265` with the `medium` preset, and the default audio encoder is `libopus` at `128`k bitrate. See the relevant [Parameters](Parameters.md) for changing encoders, presets, and the audio bitrate.
+The default video encoder is `libx265` with the `medium` preset, and the default audio encoder is `libopus` at `128`k bitrate. See the relevant [parameters](Parameters.md) for changing encoders, presets, and the audio bitrate.
 
-Encoders and video formats are complicated, there's no easy answers for questions such as "Whats the best encoder". That question depends on your use case, your hardware, your own subjective judgment when it comes to quality and encode times, and even the capabilities of the devices expected to play your videos (for example AV1 videos can struggle to play on old-ish or weaker smartphones). I recommend trying out different encoders and their presets to come up with your own conclusion. If you want to learn more about media encoding, i recommend checking out [codecs.wiki](https://codecs.wiki/docs/video/AVC).
+Encoders and video formats are complicated, there's no easy answers for questions such as "Whats the best encoder". That question depends on your use case, your hardware, your own subjective judgment when it comes to quality and encode times, and even the capabilities of the devices expected to play your videos (for example AV1 videos can struggle to play on old-ish or weaker smartphones). I recommend trying out different encoders and their presets to come up with your own conclusion. If you want to learn more about media encoding, I recommend checking out [codecs.wiki](https://codecs.wiki/docs/video/AVC).
 
 While most modern services and apps support all of these video and audio formats, it may not always be the case. For example, last time I checked Whatsapp only supports H.264 video and AAC audio, meanwhile Discord supports everything here.
 
 # Software Video Encoders
-Software encoders use the CPU for encoding, which makes them slower than hardware encoders, but they have a lot more room for quality, tweaking settings, and dont require dedicated hardware (such as a GPU with hardware encoding). They are also better suited for targeting specific file sizes, which is the primary goal of this script.
+Software encoders use the CPU for encoding, which _can_ make them slower than hardware encoders, but they don't require dedicated hardware (such as a GPU with hardware encoding), they have a lot more room for quality, tweaking settings, and are better suited for targeting specific file sizes.
+
+> [!NOTE]
+> The default presets for most encoders were chosen for a higher video quality in mind, but may be a little slow depending on your CPU. You may want to try out faster presets.
 
 ## libx265
 Encodes videos in the H.265 (or HEVC) format.
 
 Valid presets: `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, `veryslow`, `placebo`.\
 Default preset (if no preset is specified): `medium`
+Extra FFmpeg parameters: `-x265-params no-slow-firstpass=1`
 
 ## libx264
 Encodes videos in the H.264 (or AVC) format.
