@@ -1,4 +1,4 @@
-# FF2p-press (FFmpeg 2pass compress)
+# ff2ppress (FFmpeg 2pass compress)
 
 FF2ppress is a PowerShell script that uses 2-pass encoding via FFmpeg to compress videos to a target size in MiB, useful for uploading or sharing on platforms with file size limits, such as Discord.
 
@@ -25,12 +25,12 @@ winget install ffmpeg
 
 Download or clone the repository:
 ```
-git clone https://github.com/Mot0193/ff2p-press.git && cd ff2p-press
+git clone https://github.com/Mot0193/ff2ppress.git && cd ff2ppress
 ```
 
 If you get this error when you try to run ff2ppress.ps1: `The file ff2ppress.ps1 is not digitally signed`, open a PowerShell window and run:
 ```pwsh
-dir -r C:\path\to\folder\ff2p-press\*.ps1 | Unblock-File
+dir -r C:\path\to\folder\ff2ppress\*.ps1 | Unblock-File
 ```
 You may add ff2ppress.ps1 to your PATH variable if you'd like.
 
@@ -42,11 +42,11 @@ Run or install with Nix:
 ```bash
 # requires extra-experimental-settings "nix-command flakes" to be configured
 
-nix run github:mot0193/ff2p-press -- -i {file}  # run ff2p-press
-nix shell github:mot0193/ff2p-press             # open a shell with ff2p-press inside
+nix run github:mot0193/ff2ppress -- -i {file}  # run ff2ppress
+nix shell github:mot0193/ff2ppress             # open a shell with ff2ppress inside
 
-# install ff2p-press imperatively (not recommended)
-nix profile install github:mot0193/ff2p-press
+# install ff2ppress imperatively (not recommended)
+nix profile install github:mot0193/ff2ppress
 ```
 
 # Quick Usage
