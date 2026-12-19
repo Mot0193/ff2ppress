@@ -75,7 +75,10 @@ function Get-VideoDuration {
         $Attempts++
         switch ($Attempts) {
             1 {
-                try { $VideoDuration = ffprobe -v error -select_streams v:$VideoStream -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 $Video }
+                try { 
+                    $VideoDuration = ffprobe -v error -select_streams v:$VideoStream -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 $Video
+                    if ($VideoDuration -eq "N/A") { throw }
+                }
                 catch { $VideoDuration = $null }
             }
             2 {

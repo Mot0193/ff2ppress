@@ -37,7 +37,7 @@ param(
     [Alias("ca")]
     $SelectedAudioEncoder = "libopus",
     [Alias("bra")]
-    $TargetAudioBitrate_kbps = "128",
+    [float]$TargetAudioBitrate_kbps = "128",
     $ForceAudioEncoding = $false,
     $PrioritizeAudioBitrate = $false,
 
@@ -122,20 +122,16 @@ else {
 }
 
 # Probe audio bitrate
+$TargetAudioEncoder = $SelectedAudioEncoder
 $AudioStreamsExist = [bool](ffprobe -v error -select_streams a -show_entries stream=index -of csv $InputVideo)
+#$AudioStreamsExist = $false # for testing purposes
 if ($AudioStreamsExist){
     $StartingAudioBitrate_kbps = Get-AudioBitrate $InputVideo $InputAudioStream $StartingVideoDuration_sec $NullDevice
+    
     if (-not $StartingAudioBitrate_kbps){
         Write-Warning "Could not get the audio bitrate of the input video."
     }
-}
-
-$TargetAudioEncoder = $SelectedAudioEncoder
-if (($TargetAudioBitrate_kbps -eq 0) -or -not $AudioStreamsExist){
-    $TargetAudioBitrate_kbps = $null
-}
-else {
-    if ($StartingAudioBitrate_kbps -and ($StartingAudioBitrate_kbps -le $TargetAudioBitrate_kbps)){
+    elseif (-not($TargetAudioBitrate_kbps -eq 0) -and ($StartingAudioBitrate_kbps -le $TargetAudioBitrate_kbps)){
         if (-not $ForceAudioEncoding) {
             Write-Warning "The input audio bitrate is already below the target ($StartingAudioBitrate_kbps`kbps < $TargetAudioBitrate_kbps`kbps). Copying audio, wont transcode."
             $TargetAudioEncoder = "copy"
@@ -143,9 +139,10 @@ else {
         else {
             Write-Warning "Audio bitrate of the input video is lower than the target bitrate. Using $StartingAudioBitrate_kbps`kbps instead of $TargetAudioBitrate_kbps`kbps"
         }
-        $TargetAudioBitrate_kbps = $StartingAudioBitrate_kbps
+        [float]$TargetAudioBitrate_kbps = $StartingAudioBitrate_kbps
     }
-}
+} 
+else { $TargetAudioBitrate_kbps = 0 }
 
 # Probe video bitrate
 $StartingVideoBitrate_kbps = Get-VideoBitrate $InputVideo $InputVideoStream $StartingVideoDuration_sec $NullDevice
@@ -261,6 +258,16 @@ while (1){
         $FFmpegArg_Pass1.Add("-stats")
         $FFmpegArg_Pass2.Add("-stats")
     }
+    
+    if ($PSBoundParameters.ContainsKey("TargetVideoTrim")) {
+        $FFmpegArg_Pass1.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
+        $FFmpegArg_Pass2.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
+
+        if (-not($TargetVideoTrimEnd -eq "end")){
+            $FFmpegArg_Pass1.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
+            $FFmpegArg_Pass2.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
+        }
+    }
 
     $FFmpegArg_Pass1.AddRange([string[]]@("-i", $InputVideo))
     $FFmpegArg_Pass2.AddRange([string[]]@("-i", $InputVideo))
@@ -334,12 +341,9 @@ while (1){
         $FFmpegArg_JustTrimming.AddRange( [string[]]@("-map", "0:v:$InputVideoStream") )
         if ($TargetAudioBitrate_kbps -ne 0) { $FFmpegArg_JustTrimming.AddRange( [string[]]@("-map", "0:a:$InputAudioStream") ) }
 
-        if ($PSBoundParameters.ContainsKey("TargetVideoTrim")) {
-            $FFmpegArg_JustTrimming.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
-
-            if (-not($TargetVideoTrimEnd -eq "end")){
-                $FFmpegArg_JustTrimming.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
-            }
+        $FFmpegArg_JustTrimming.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
+        if (-not($TargetVideoTrimEnd -eq "end")){
+            $FFmpegArg_JustTrimming.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
         }
 
         $FFmpegArg_JustTrimming.AddRange( [string[]]@("-c:v", "copy", "-c:a", "copy") )
@@ -374,9 +378,9 @@ while (1){
         if ($AudioEncoders.Contains($TargetAudioEncoder)) {
             $FFmpegArg_Pass1.Add("-an") # discard audio on the 1st pass
 
-            if ($null -eq $TargetAudioBitrate_kbps){
+            if (($TargetAudioBitrate_kbps -eq 0) -or -not $AudioStreamsExist){
                 $FFmpegArg_Pass2.Add("-an")
-                Write-Host "Target Audio Bitrate is null. Audio stream will be discared."
+                Write-Host "Target Audio Bitrate is 0. Audio stream will be discared."
             }
             else {
                 $FFmpegArg_Pass2.AddRange( [string[]]@("-c:a", $TargetAudioEncoder, "-b:a", "$TargetAudioBitrate_kbps`k") )
@@ -417,16 +421,6 @@ while (1){
         if (($TargetVideoWidth -ne -1) -or ($TargetVideoHeight -ne -1)) {
             $FFmpegArg_Pass1.AddRange( [string[]]@("-vf", "scale=$TargetVideoWidth`:$TargetVideoHeight") )
             $FFmpegArg_Pass2.AddRange( [string[]]@("-vf", "scale=$TargetVideoWidth`:$TargetVideoHeight") )
-        }
-
-        if ($PSBoundParameters.ContainsKey("TargetVideoTrim")) {
-            $FFmpegArg_Pass1.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
-            $FFmpegArg_Pass2.AddRange( [string[]]@("-ss", $TargetVideoTrimStart ) )
-
-            if (-not($TargetVideoTrimEnd -eq "end")){
-                $FFmpegArg_Pass1.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
-                $FFmpegArg_Pass2.AddRange( [string[]]@("-to", $TargetVideoTrimEnd) )
-            }
         }
 
         if ($RemainingFFmpegUserArguments.Count -gt 0){
