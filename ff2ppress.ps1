@@ -257,15 +257,6 @@ function Write-ConsoleProgressBar {
     $SegmentsFilled = [int][math]::Round($BarWidth * $PercentageCompleteRatio)
     $SegmentsEmpty = $BarWidth - $SegmentsFilled
 
-    <#
-    Write-Host
-    Write-Host "Current Time: $CurrentTime"
-    Write-Host "End Time: $EndTime"
-    Write-Host "Complete ratio: $PercentageCompleteRatio"
-    Write-Host "SegmentsFilled: $PercentageCompleteRatio"
-    Write-Host "SegmentsEmpty: $PercentageCompleteRatio"
-    #>
-
     [string]$PercentageComplete = [System.Math]::Round($PercentageCompleteRatio * 100)
     # the percentage can vary between 1 and 3 characters (1-9%; 10-99%; 100%). This adds spaces so the percentage string is always 3 characters long, so everything stays aligned and looking nice
     $PrintPercentage = $PercentageComplete + [string]' ' * (3 - $PercentageComplete.Length)
@@ -309,6 +300,7 @@ function Invoke-FFmpeg {
         [Parameter(Mandatory)][int]$PassNumber,
         [System.Diagnostics.Stopwatch]$Pass1Stopwatch = $null,
         [System.Diagnostics.Stopwatch]$Pass2Stopwatch = $null,
+        [ref]$Frames = $null,
         [bool]$UseProgressBar = $true
     )
     
@@ -343,18 +335,36 @@ function Invoke-FFmpeg {
             $HighestCurrentTime = 0
             while (-not $FFmpeg_Process.StandardOutput.EndOfStream){
                 $StdOut_Line = $FFmpeg_Process.StandardOutput.ReadLine()
+                #Write-Host "`n$StdOut_Line P$PassNumber"
                 if ([string]::IsNullOrEmpty($StdOut_Line)) { continue }
+                
+                if ($PassNumber -le 1){
+                    if ($StdOut_Line -match "^frame=(.*)"){
+                        # ffmpeg's out_time is often inaccurate for the final (2nd) pass, causing the reported time to jump backwards (see below). Its also inconsistent when trimming a video (e.g when trimming from the 5th second to the 10th: pass1's out_time correctly starts from 0 and goes to 5 seconds, but on pass 2 out_time starts from 5 and goes to 10)
+                        # during the 1st pass, take note of how many frames were been encoded in total. The amount frames the video has will be used as a substitute for out_time on pass 2.
+                        $Frames.Value = $Matches[1]
+                    }
+                    if (($StdOut_Line -match "^out_time_ms=(.*)") -and -not($Matches[1] -eq "N/A")){
+                        #Write-Host "`n$StdOut_Line"
+                        $CurrentTime = $Matches[1] / 1000000
 
-                if (($StdOut_Line -match "^out_time=((\d+:|.)*)") -and -not($Matches[1] -eq "N/A")){
-                    #Write-Host "`n$StdOut_Line"
-                    $CurrentTime = ConvertTo-Seconds $Matches[1]
+                        # ffmpeg's out_time is not always accurate, sometimes the out_time jumps backwards, which makes the progress bar also jump. HighestCurrentTime keeps track of the highest seen time, to at least make the progress bar freeze rather than go backwards
+                        # with software encoders, the 1st pass doesnt seem to have this issue. Pass 2 gets around this issue entirely by using the frames recorded from pass 1 (see above). From testing this issue should only be noticeable when using software encoders, which dont have a "1st pass" where we can record the number of frames from.
+                        if (-not($CurrentTime -gt $HighestCurrentTime)){
+                            $CurrentTime = $HighestCurrentTime
+                        } else { $HighestCurrentTime = $CurrentTime }
 
-                    # ffmpeg's out_time is not always accurate, sometimes the out time jumps backwards, which makes the progress bar also jump. HighestCurrentTime keeps track of the highest seen time, to at least make the progress bar freeze rather than go backwards
-                    if (-not($CurrentTime -gt $HighestCurrentTime)){
-                        $CurrentTime = $HighestCurrentTime
-                    } else { $HighestCurrentTime = $CurrentTime }
-
-                    Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
+                        Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
+                    }
+                }
+                if ($PassNumber -ge 2){
+                    if (-not $null -eq $Frames){
+                        if ($StdOut_Line -match "^frame=(.*)"){
+                            $FramesP2 = $Matches[1]
+                            # Write-ConsoleProgressBar doesnt care that currenttime and endtime arent technically video durations in seconds. Using the current encoded frames and the maximum amount of frames known from pass1 will have the same effect.
+                            Write-ConsoleProgressBar -CurrentTime $FramesP2 -EndTime $Frames -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
+                        }
+                    }
                 }
             }
             $FFmpeg_Process.WaitForExit()
@@ -853,14 +863,14 @@ while (1){
     }
     else {
         $ProgressBarPass = 0
-
+        [int]$EncodedFramesNumber = 0
         if (-not $EncoderInfo.Skip1Pass){
             $ProgressBarPass++ # advance to pass 1. If the encoder is Skip1Pass, $ProgressBarPass remains 0, which is what we want for Write-ConsoleProgressBar or Invoke-FFmpeg
             
             if (-not(($EncodingAttempts -gt 0) -and $ReusePassLog)){
                 
                 $Pass1Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-                $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass1 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -UseProgressBar $UseProgressBar
+                $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass1 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -Frames ([ref]$EncodedFramesNumber) -UseProgressBar $UseProgressBar
                 $Pass1Stopwatch.Stop()
 
             } 
@@ -878,7 +888,7 @@ while (1){
         }
 
         $Pass2Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-        $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass2 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch -UseProgressBar $UseProgressBar
+        $FFmpegExitCode = Invoke-FFmpeg -FFmpegArgList $FFmpegArg_Pass2 -VideoDuration $TargetVideoDuration_sec -PassNumber $ProgressBarPass -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch -Frames ([ref]$EncodedFramesNumber) -UseProgressBar $UseProgressBar
         $Pass2Stopwatch.Stop()
 
         if ($FFmpegExitCode -ne 0) {
