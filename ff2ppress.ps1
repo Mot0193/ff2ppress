@@ -37,7 +37,7 @@ param(
     [Alias("ca")]
     $SelectedAudioEncoder = "libopus",
     [Alias("bra")]
-    [float]$TargetAudioBitrate_kbps = "128",
+    $TargetAudioBitrate_kbps = "128",
     $ForceAudioEncoding = $false,
     $PrioritizeAudioBitrate = $false,
 
@@ -61,356 +61,9 @@ param(
 $InformationPreference = "Continue" # The defaults for printing Information and Debug messages are "SilentlyContinue". You can comment/uncomment these lines to enable/disable printing these messages. Or if one of them is uncommented you can use the respective -Debug or -InformationAction parameters to change their defaults
 #$DebugPreference = "Continue"
 
-# --- Functions ---
-function ConvertTo-Seconds {
-    param([Parameter(Mandatory)][string]$Timestamp)
-
-    if ($Timestamp -eq "end"){
-        if ($StartingVideoDuration_sec -gt 0){
-            return $StartingVideoDuration_sec
-        } else {
-            throw "Cant use 'end' as a timestamp when the duration of the video isn't known"
-        }
-    }
-
-    $TimestampParts = $Timestamp.Split(":")
-    
-    # you can tell the type of timestamp format that was used from the number of parts it has
-    switch ($TimestampParts.Count) {
-        1 { # e.g "90"
-            return [double]$TimestampParts[0]
-        }
-        2 { # e.g "1:30" 
-            return ([double]$TimestampParts[0] * 60) + [double]$TimestampParts[1]
-        }
-        3 { # e.g "0:01:30" or "0:01:30.500". The decimal point number should be miliseconds not fractions.
-            return ([double]$TimestampParts[0] * 3600) + ([double]$TimestampParts[1] * 60) + [double]$TimestampParts[2]
-        }
-        default {
-            throw "Invalid timestamp format: $Timestamp"
-        }
-    }
-}
-
-function Repair-SplitColonTokens {
-    param([string[]]$Tokens)
-
-    $fixed = [System.Collections.Generic.List[string]]::new()
-
-    $i = 0
-    while ($i -lt $Tokens.Count) {
-        $tok = $Tokens[$i]
-        
-        if ($tok -match '^-[\w]+:$' -and ($i + 1) -lt $Tokens.Count) {
-            $fixed.Add($tok + $Tokens[$i + 1])
-            $i += 2
-        } else {
-            $fixed.Add($tok)
-            $i += 1
-        }
-    }
-    return $fixed.ToArray()
-}
-
-function Convert-MergeableAliases {
-    param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$ArgList,
-        [Parameter(Mandatory)]
-        [hashtable]$AliasMap
-    )
-
-    for ($i = 0; $i -lt $ArgList.Count; $i++) {
-        if ($AliasMap.ContainsKey($ArgList[$i])) {
-            $ArgList[$i] = $AliasMap[$ArgList[$i]]
-        }
-    }
-}
-
-function Merge-FfmpegDuplicateArgs {
-    param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$ArgList,
-        [Parameter(Mandatory)]
-        [string[]]$MergeableArgs,
-        [string[]]$Separator = ","
-    )
-
-    $MergedArgList = [System.Collections.Generic.List[string]]::new()
-
-    $FoundMergeableArgs = @{}
-
-    for ($i = 0; $i -lt $ArgList.Count; $i++) {
-
-        if ($MergeableArgs -contains $ArgList[$i]){
-
-            if ($FoundMergeableArgs.ContainsKey($ArgList[$i])){
-                $FoundMergeableArgs[$ArgList[$i]] += $ArgList[$i+1]
-            }
-            else {
-                $FoundMergeableArgs.Add($ArgList[$i], @($ArgList[$i+1]))
-            }
-        }
-    }
-
-    $EmittedArg = @{}
-    for ($i = 0; $i -lt $ArgList.Count; $i++) {
-
-        if ($MergeableArgs -contains $ArgList[$i]){
-            if (-not $EmittedArg.ContainsKey($ArgList[$i])) {
-                $MergedArgList.Add($ArgList[$i])
-                $MergedArgList.Add(($FoundMergeableArgs[$ArgList[$i]] -join "$Separator"))
-                $EmittedArg[$ArgList[$i]] = $true
-            }
-            $i++
-        }
-        else {
-            $MergedArgList.Add($ArgList[$i])
-        }
-    }
-
-    $ArgList.Clear()
-    $ArgList.AddRange($MergedArgList)
-}
-
-function Get-VideoBitrate {
-    param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$Video,
-        [int]$VideoStream,
-        [double]$VideoDuration,
-        [string]$NullDevice
-    )
-
-    $Attempts = 0
-
-    while (-not $VideoBitrate){
-        $Attempts++
-        switch ($Attempts) {
-            1 {
-                try { $VideoBitrate = (ffprobe -v error -select_streams v:$VideoStream -show_entries stream=bit_rate -of default=noprint_wrappers=1:nokey=1 $Video) / 1000 }
-                catch { $VideoBitrate = $null }
-            }
-            2 {
-                [float]$VideoSize_KiB = (ffmpeg -i $Video -map 0:v:$VideoStream -c copy -f null $NullDevice 2>&1 | Out-String -Stream | Select-String -Pattern 'video:(\d+)KiB').Matches[0].Groups[1].Value
-                $VideoBitrate = ($VideoSize_KiB * 8.192) / $VideoDuration
-            }
-            default {
-                return $null
-            }
-        }
-    }
-
-    Write-Debug "Got video bitrate in $Attempts attempt(s)"
-    return [double]$VideoBitrate
-}
-
-function Get-AudioBitrate {
-    param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$Video,
-        [int]$AudioStream,
-        [double]$VideoDuration,
-        [string]$NullDevice
-    )
-
-    $Attempts = 0
-
-    while (($AudioBitrate -eq "N/A") -or -not $AudioBitrate){
-        $Attempts++
-        switch ($Attempts) {
-            1 {
-                try { $AudioBitrate = (ffprobe -v error -select_streams a:$AudioStream -show_entries stream=bit_rate -of default=noprint_wrappers=1:nokey=1 $Video) / 1000 }
-                catch { $AudioBitrate = $null }
-            }
-            2 {
-                try { [float]$AudioSize_KiB = (ffmpeg -i $Video -map 0:a:$AudioStream -c copy -f null $NullDevice 2>&1 | Out-String -Stream | Select-String -Pattern 'audio:(\d+)KiB').Matches[0].Groups[1].Value }
-                catch { $AudioBitrate = $null }
-                $AudioBitrate = ($AudioSize_KiB * 8.192) / $VideoDuration
-            }
-            default {
-                return $null
-            }
-        }
-    }
-
-    Write-Debug "Got audio bitrate in $Attempts attempt(s)"
-    return [double]$AudioBitrate
-}
-
-function Write-ConsoleProgressBar {
-    param(
-        [Parameter(Mandatory)][double]$CurrentTime,
-        [Parameter(Mandatory)][double]$EndTime,
-        [System.Diagnostics.Stopwatch]$Pass1Stopwatch = $null,
-        [System.Diagnostics.Stopwatch]$Pass2Stopwatch = $null,
-
-        [int]$PassNumber = 1,
-        [int]$BarWidth = 40,
-        [char]$Empty_Fill = " ",
-        [char]$PassOne_Fill = "░",
-        [char]$PassTwo_Fill = "▓"
-    )
-
-    $PercentageCompleteRatio = [math]::Clamp($($CurrentTime / $EndTime), 0.0, 1.0)
-
-    $SegmentsFilled = [int][math]::Round($BarWidth * $PercentageCompleteRatio)
-    $SegmentsEmpty = $BarWidth - $SegmentsFilled
-
-    [string]$PercentageComplete = [System.Math]::Round($PercentageCompleteRatio * 100)
-    # the percentage can vary between 1 and 3 characters (1-9%; 10-99%; 100%). This adds spaces so the percentage string is always 3 characters long, so everything stays aligned and looking nice
-    $PrintPercentage = $PercentageComplete + [string]' ' * (3 - $PercentageComplete.Length)
-
-    try {
-        $Pass1ElapsedTimestamp = $Pass1Stopwatch.Elapsed.ToString('hh\:mm\:ss')
-    }
-    catch {
-        $Pass1ElapsedTimestamp = "N/A"
-    }
-
-    try {
-        $Pass2ElapsedTimestamp = $Pass2Stopwatch.Elapsed.ToString('hh\:mm\:ss')
-    }
-    catch {
-        $Pass2ElapsedTimestamp = "N/A"
-    }
-
-
-    switch ($PassNumber){
-        0 {
-            # pass 0 is used for pass 2, but if pass 1 was skipped. For example when NVENC encoders are used
-            $ProgressBar = ([string]$PassTwo_Fill * $SegmentsFilled) + ([string]$Empty_Fill * $SegmentsEmpty)
-        }
-        1 {
-            $ProgressBar = ([string]$PassOne_Fill * $SegmentsFilled) + ([string]$Empty_Fill * $SegmentsEmpty)
-        }
-        2 {
-            $ProgressBar = ([string]$PassTwo_Fill * $SegmentsFilled) + ([string]$PassOne_Fill * $SegmentsEmpty)
-        }
-    }
-
-    Write-Host -NoNewline ("`r{0}▏{1}% | Pass 1: {2} | Pass 2: {3}" -f $ProgressBar, $PrintPercentage, $Pass1ElapsedTimestamp, $Pass2ElapsedTimestamp)
-    #Write-Host -NoNewline ("`r{0}▏{1}% Pass {2}" -f $ProgressBar, $PrintPercentage, $PassNumber)
-}
-
-function Invoke-FFmpeg {
-    param(
-        [Parameter(Mandatory)][System.Collections.Generic.List[string]]$FFmpegArgList,
-        [Parameter(Mandatory)][double]$VideoDuration,
-        [Parameter(Mandatory)][int]$PassNumber,
-        [System.Diagnostics.Stopwatch]$Pass1Stopwatch = $null,
-        [System.Diagnostics.Stopwatch]$Pass2Stopwatch = $null,
-        [ref]$Frames = $null,
-        [bool]$UseProgressBar = $true
-    )
-    
-    $FFmpeg_Process = [System.Diagnostics.Process]::new()
-    $FFmpeg_PSI = [System.Diagnostics.ProcessStartInfo]::new('ffmpeg')
-    foreach ($arg in $FFmpegArgList) { $FFmpeg_PSI.ArgumentList.Add($arg) }
-    
-    if ($UseProgressBar){
-        $FFmpeg_PSI.UseShellExecute = $false
-        $FFmpeg_PSI.CreateNoWindow = $true
-        # redirect stdout to be able to read ffmpeg's -progress output, so our own loading bar can be drawn
-        $FFmpeg_PSI.RedirectStandardOutput = $true
-        $FFmpeg_PSI.RedirectStandardError = $true
-
-        $FFmpeg_Process = [System.Diagnostics.Process]::new()
-        $FFmpeg_Process.StartInfo = $FFmpeg_PSI
-
-        $StdErr_Lines = [System.Collections.Generic.List[string]]::new()
-        $StdErr_SourceId = "ffmpeg_stderr_$([guid]::NewGuid())"
-        # Subscribe to ErrorDataReceived so ffmpeg errors can still be read
-        $null = Register-ObjectEvent -InputObject $FFmpeg_Process -EventName ErrorDataReceived -SourceIdentifier $StdErr_SourceId -MessageData $StdErr_Lines -Action {
-            if ($EventArgs.Data) { 
-                #Write-Host "`n$($EventArgs.Data)"
-                $Event.MessageData.Add($EventArgs.Data)
-            }
-        }
-
-        try {
-            $null = $FFmpeg_Process.Start()
-            $FFmpeg_Process.BeginErrorReadLine()
-
-            $HighestCurrentTime = 0
-            while (-not $FFmpeg_Process.StandardOutput.EndOfStream){
-                $StdOut_Line = $FFmpeg_Process.StandardOutput.ReadLine()
-                #Write-Host "`n$StdOut_Line P$PassNumber"
-                if ([string]::IsNullOrEmpty($StdOut_Line)) { continue }
-                
-                if ($PassNumber -le 1){
-                    if ($StdOut_Line -match "^frame=(.*)"){
-                        # ffmpeg's out_time is often inaccurate for the final (2nd) pass, causing the reported time to jump backwards (see below). Its also inconsistent when trimming a video (e.g when trimming from the 5th second to the 10th: pass1's out_time correctly starts from 0 and goes to 5 seconds, but on pass 2 out_time starts from 5 and goes to 10)
-                        # during the 1st pass, take note of how many frames were been encoded in total. The amount frames the video has will be used as a substitute for out_time on pass 2.
-                        $Frames.Value = $Matches[1]
-                    }
-                    if (($StdOut_Line -match "^out_time_ms=(.*)") -and -not($Matches[1] -eq "N/A")){
-                        #Write-Host "`n$StdOut_Line"
-                        $CurrentTime = $Matches[1] / 1000000
-
-                        # ffmpeg's out_time is not always accurate, sometimes the out_time jumps backwards, which makes the progress bar also jump. HighestCurrentTime keeps track of the highest seen time, to at least make the progress bar freeze rather than go backwards
-                        # with software encoders, the 1st pass doesnt seem to have this issue. Pass 2 gets around this issue entirely by using the frames recorded from pass 1 (see above). From testing this issue should only be noticeable when using software encoders, which dont have a "1st pass" where we can record the number of frames from.
-                        if (-not($CurrentTime -gt $HighestCurrentTime)){
-                            $CurrentTime = $HighestCurrentTime
-                        } else { $HighestCurrentTime = $CurrentTime }
-
-                        Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
-                    }
-                }
-                if ($PassNumber -ge 2){
-                    if (-not $null -eq $Frames){
-                        if ($StdOut_Line -match "^frame=(.*)"){
-                            $FramesP2 = $Matches[1]
-                            # Write-ConsoleProgressBar doesnt care that currenttime and endtime arent technically video durations in seconds. Using the current encoded frames and the maximum amount of frames known from pass1 will have the same effect.
-                            Write-ConsoleProgressBar -CurrentTime $FramesP2 -EndTime $Frames -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
-                        }
-                    }
-                }
-            }
-            $FFmpeg_Process.WaitForExit()
-        }
-        finally {
-            if (-not $FFmpeg_Process.HasExited){
-                $FFmpeg_Process.Kill($true)
-            }
-        }
-
-        if ($FFmpeg_Process.ExitCode -ne 0) {
-            # if ffmpeg exits with an error, write the exit code
-            Write-Host ""
-            Write-Error "ffmpeg exited with code $($FFmpeg_Process.ExitCode)"
-            # print ffmpeg's error
-            Write-Host $($StdErr_Lines -join [Environment]::NewLine) -ForegroundColor Red
-            return $FFmpeg_Process.ExitCode
-        }
-
-        Unregister-Event -SourceIdentifier $StdErr_SourceId
-        Remove-Job -Name $StdErr_SourceId -Force # Register-ObjectEvent also creates a job apparently, which we can remove after we've unsubscribed.
-    }
-    else {
-        $FFmpeg_Process.StartInfo = $FFmpeg_PSI
-
-        if ($PassNumber -eq 1){
-            Write-Host "Start 1st pass..."
-        }
-        else {
-            Write-Host "Start final pass..."
-        }
-        try {
-            $null = $FFmpeg_Process.Start()
-            $FFmpeg_Process.WaitForExit()
-        }
-        finally {
-            if (-not $FFmpeg_Process.HasExited){
-                $FFmpeg_Process.Kill($true)
-            }
-        }
-    }
-
-    return $FFmpeg_Process.ExitCode
-}
-
-# --- End of functions ---
+. "$PSScriptRoot/ff2p-functions/ff2p-probing.ps1"
+. "$PSScriptRoot/ff2p-functions/ff2p-argprocessing"
+. "$PSScriptRoot/ff2p-functions/ff2p-invokeffmpeg"
 
 $FFmpegArg_JustTrimming = [System.Collections.Generic.List[string]]::new()
 $FFmpegArg_Pass1 = [System.Collections.Generic.List[string]]::new()
@@ -443,46 +96,12 @@ if (-not $SkipInputFileSizeCheck -and ($StartingVideoSize_MiB -le $TargetVideoSi
 }
 
 # Probe duration
-$GetVideoDurationAttempts = 0
-:durationprobe while ($null -eq $StartingVideoDuration_sec){
-    $GetVideoDurationAttempts++
-    switch ($GetVideoDurationAttempts) {
-        1 {
-            try { [double]$StartingVideoDuration_sec = ffprobe -v error -select_streams v:$InputVideoStream -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 $InputVideo }
-            catch { $StartingVideoDuration_sec = $null }
-        }
-        2 {
-            # some videos dont store the duration on a per video stream basis, so its harder to get the duration of a specific stream
-            $StreamTagsJson =  ffprobe -v quiet -select_streams v:$InputVideoStream -print_format json -show_entries stream_tags $InputVideo | ConvertFrom-Json
-
-            $TagDurationFull = $StreamTagsJson.streams[0].tags.PSObject.Properties | Where-Object { $_.Name -like "DURATION*" } | Select-Object -Last 1 # mkv files may store the duration of a stream in a "stream" tag, but the "DURATION" tag name itself may have an suffix added to it (for example "DURATION-eng"), so im trying to account for most cases by doing this
-            $TagDuration = $TagDurationFull.Value -replace '(\.\d{7})\d*$', '$1' # [TimeSpan]::Parse can only parse 7 digits for the second fractions. This limits the second fractions to 7 digits. Example duration: 00:23:41.920000000
-            try {
-                $TagDurationParsed = [TimeSpan]::Parse($TagDuration)
-                [double]$StartingVideoDuration_sec = $TagDurationParsed.TotalSeconds
-            } 
-            catch { $StartingVideoDuration_sec = $null }
-        }
-        3 {
-            Write-Warning "Attempting to use the `"format`" video duration, which may or may not result in inaccurate bitrate calculations for the selected video stream"
-            try { [double]$StartingVideoDuration_sec = ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $InputVideo }
-            catch { $StartingVideoDuration_sec = $null }
-        }
-        default {
-            if ($PSBoundParameters.ContainsKey("TargetVideoTrim")){
-                Write-Warning "Could not get the duration of the input video, but the duration will be known via -trim."
-                break durationprobe
-            }
-            else {
-                Write-Error "Could not get the duration of the input video."
-                exit 1
-            }  
-        }
-    }
+$StartingVideoDuration_sec = Get-VideoDuration $InputVideo $InputVideoStream $NullDevice
+if (-not $StartingVideoDuration_sec){
+    Write-Warning "Could not get the duration of the input video."
 }
-Write-Debug "Got the video stream duration in $GetVideoDurationAttempts attempt(s)."
 
-# Calculate the duration of the video
+# Calculate the duration of the video if trim was used
 if ($PSBoundParameters.ContainsKey("TargetVideoTrim")) {
     $TargetVideoTrimStart, $TargetVideoTrimEnd = $TargetVideoTrim.Split("-")
     try {
@@ -495,7 +114,11 @@ if ($PSBoundParameters.ContainsKey("TargetVideoTrim")) {
     }
 }
 else {
-    $TargetVideoDuration_sec = $StartingVideoDuration_sec
+    if (-not $StartingVideoDuration_sec){
+        Write-Error "Could not determine the duration of the output video. Try to -trim the video so the output duration will be known."
+        exit 1
+    }
+    else { $TargetVideoDuration_sec = $StartingVideoDuration_sec }
 }
 
 # Probe audio bitrate
@@ -506,33 +129,28 @@ if ($AudioStreamsExist){
         Write-Warning "Could not get the audio bitrate of the input video."
     }
 }
+
+$TargetAudioEncoder = $SelectedAudioEncoder
+if (($TargetAudioBitrate_kbps -eq 0) -or -not $AudioStreamsExist){
+    $TargetAudioBitrate_kbps = $null
+}
 else {
-    $StartingAudioBitrate_kbps = $null
+    if ($StartingAudioBitrate_kbps -and ($StartingAudioBitrate_kbps -le $TargetAudioBitrate_kbps)){
+        if (-not $ForceAudioEncoding) {
+            Write-Warning "The input audio bitrate is already below the target ($StartingAudioBitrate_kbps`kbps < $TargetAudioBitrate_kbps`kbps). Copying audio, wont transcode."
+            $TargetAudioEncoder = "copy"
+        }
+        else {
+            Write-Warning "Audio bitrate of the input video is lower than the target bitrate. Using $StartingAudioBitrate_kbps`kbps instead of $TargetAudioBitrate_kbps`kbps"
+        }
+        $TargetAudioBitrate_kbps = $StartingAudioBitrate_kbps
+    }
 }
 
 # Probe video bitrate
-$VideoStreamsExist = [bool](ffprobe -v error -select_streams v -show_entries stream=index -of csv $InputVideo)
-if ($VideoStreamsExist){
-    $StartingVideoBitrate_kbps = Get-VideoBitrate $InputVideo $InputVideoStream $StartingVideoDuration_sec $NullDevice
-    if (-not $StartingVideoBitrate_kbps){
-        Write-Warning "Could not get the video bitrate of the input video."
-    }
-} 
-else {
-    Write-Error "Input file has no video streams!"
-    exit 1
-}
-
-$TargetAudioEncoder = $SelectedAudioEncoder
-if ($StartingAudioBitrate_kbps -and ($StartingAudioBitrate_kbps -le $TargetAudioBitrate_kbps)) {
-    if (-not $ForceAudioEncoding) {
-        Write-Warning "The input audio bitrate is already below the target ($StartingAudioBitrate_kbps`kbps < $TargetAudioBitrate_kbps`kbps). Copying audio, wont transcode."
-        $TargetAudioEncoder = "copy"
-    }
-    else {
-        Write-Warning "Audio bitrate of the input video is lower than the target bitrate. Using $StartingAudioBitrate_kbps`kbps instead of $TargetAudioBitrate_kbps`kbps"
-    }
-    $TargetAudioBitrate_kbps = $StartingAudioBitrate_kbps
+$StartingVideoBitrate_kbps = Get-VideoBitrate $InputVideo $InputVideoStream $StartingVideoDuration_sec $NullDevice
+if (-not $StartingVideoBitrate_kbps){
+    Write-Warning "Could not get the video bitrate of the input video."
 }
 
 if (-not($TargetVideoBitrate_kbps)){
@@ -622,6 +240,7 @@ Write-Information ("Starting Video Duration / Size / Bitrate : {0:F2} sec / {1:F
 Write-Information ("Starting Audio Bitrate                   : {0:F2} kbps" -f $StartingAudioBitrate_kbps)
 
 $EncodingAttempts = 0
+[int]$EncodedFramesNumber = 0 # when fancybar is enabled, take note of the total encoded frames during the first pass via ffmpeg's -progress information, to then pass it to the 2nd pass. This needs to be outside the loop to avoid this getting reset if retries to encode, but the 1st pass gets skipped (when reusepasslog is enabled)
 $EncodeTotal_Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 # Start of encoding retry loop
 while (1){
@@ -742,22 +361,6 @@ while (1){
             $FFmpegArg_Pass1.AddRange( [string[]]@("-preset", $VideoEncoderPreset) )
             $FFmpegArg_Pass2.AddRange( [string[]]@("-preset", $VideoEncoderPreset) )
         }
-
-        if ($AudioEncoders.Contains($TargetAudioEncoder)) {
-            $FFmpegArg_Pass1.Add("-an") # discard audio on the 1st pass
-
-            if ($TargetAudioBitrate_kbps -eq 0){
-                $FFmpegArg_Pass2.Add("-an")
-                Write-Host "Target Audio Bitrate is 0. Audio stream will be discared."
-            }
-            else {
-                $FFmpegArg_Pass2.AddRange( [string[]]@("-c:a", $TargetAudioEncoder, "-b:a", "$TargetAudioBitrate_kbps`k") )
-            }
-        }
-        else {
-            Write-Error "Unknown/Unavailable audio encoder. Check the available encoders in readme."
-            exit 1
-        }
         
         if ($EncoderInfo.ContainsKey("DefaultExtraArgs")){
             # add extra arguments if they exist in the EncoderPresetInfo table. For example, for libaom-av1 and libvpx-vp9, enable -row-mt; For nvenc encoders enable CBR and multipass
@@ -768,8 +371,22 @@ while (1){
         $FFmpegArg_Pass1.AddRange( [string[]]@("-map", "0:v:$InputVideoStream") )
         $FFmpegArg_Pass2.AddRange( [string[]]@("-map", "0:v:$InputVideoStream") )
 
-        #$FFmpegArg_Pass1.AddRange( [string[]]@("-map", "0:a:$InputAudioStream") ) # audio is discarded on the 1st pass
-        if ($TargetAudioBitrate_kbps -ne 0) { $FFmpegArg_Pass2.AddRange( [string[]]@("-map", "0:a:$InputAudioStream") ) }
+        if ($AudioEncoders.Contains($TargetAudioEncoder)) {
+            $FFmpegArg_Pass1.Add("-an") # discard audio on the 1st pass
+
+            if ($null -eq $TargetAudioBitrate_kbps){
+                $FFmpegArg_Pass2.Add("-an")
+                Write-Host "Target Audio Bitrate is null. Audio stream will be discared."
+            }
+            else {
+                $FFmpegArg_Pass2.AddRange( [string[]]@("-c:a", $TargetAudioEncoder, "-b:a", "$TargetAudioBitrate_kbps`k") )
+                $FFmpegArg_Pass2.AddRange( [string[]]@("-map", "0:a:$InputAudioStream") )
+            }
+        }
+        else {
+            Write-Error "Unknown/Unavailable audio encoder. Check the available encoders in readme."
+            exit 1
+        }
 
         if (-not $EncoderInfo.ContainsKey("Skip1Pass")){
             $FFmpegArg_Pass1.AddRange( [string[]]@("-pass", "1", "-passlogfile", $PassLogPrefix) )
@@ -863,7 +480,7 @@ while (1){
     }
     else {
         $ProgressBarPass = 0
-        [int]$EncodedFramesNumber = 0
+        
         if (-not $EncoderInfo.Skip1Pass){
             $ProgressBarPass++ # advance to pass 1. If the encoder is Skip1Pass, $ProgressBarPass remains 0, which is what we want for Write-ConsoleProgressBar or Invoke-FFmpeg
             
