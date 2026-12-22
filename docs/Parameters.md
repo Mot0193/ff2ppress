@@ -100,7 +100,7 @@ You can use `-params` like so:\
 `-params enable-variance-boost=1:variance-boost-strength=1`\
 This will correctly pass `-svtav1-params enable-variance-boost=1:variance-boost-strength=1` to FFmpeg.
 
-If encoders add their own "Extra FFmpeg parameters" FF2ppress will merge any -params you pass. For example, when using [libsvtav1](Encoders.md#libsvtav1) the script automatically adds `-svtav1-params lookahead=42`, but you can still use `-params enable-variance-boost=1` and your options will get merged with the script's options, resulting into: `-svtav1-params lookahead=42:enable-variance-boost=1`
+If encoders add their own "Extra FFmpeg parameters" which use the `-<encoder>-params` option FF2ppress will merge any -params you pass. For example, when using [libx265](Encoders.md#libx265) the script automatically adds `-libx265-params no-slow-firstpass=1`, but you can still use `-params example-parameter=1` and your options will get merged with the script's options, resulting into: `-libx265-params no-slow-firstpass=1:example-parameter=1`. Since ffmpegs seems to deal with duplicate parameters by using the last added one, you can overwrite these parameters by simply adding them again with your desired value: `-params no-slow-firstpass=0` _which results into:_ `-libx265-params no-slow-firstpass=1:no-slow-firstpass=0`, which will disable [no-slow-firstpass](https://x265.readthedocs.io/en/master/cli.html#cmdoption-slow-firstpass)
 
 **Usage:**\
 `-params lp=4:enable-variance-boost=1` (these are parameters for `libsvtav1` as an example)

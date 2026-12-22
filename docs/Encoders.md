@@ -28,9 +28,8 @@ Default preset (if no preset is specified): `slower`
 ## libsvtav1
 Encodes videos in the AV1 format.
 
-Valid presets: `13` through `0`, where 0 is the slowest and 13 is the fastest\
-Default preset (if no preset is specified): `5`\
-Extra FFmpeg parameters: `-svtav1-params lookahead=42`
+Valid presets: `11` through `0`, where 0 is the slowest and 11 is the fastest\
+Default preset (if no preset is specified): `5`
 
 ## libaom-av1
 Encodes videos in the AV1 format.
