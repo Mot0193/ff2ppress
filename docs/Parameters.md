@@ -95,10 +95,10 @@ If you want to change the default presets for each codec inside the script, sear
 Colon-separated list of encoder-specific parameters. This uses FFmpeg's `-<encoder>-params` argument, but ff2ppress automatically uses the correct name for the selected encoder.
 
 **Example:**\
-Let's say you selected the `libsvtav1` encoder, and you wish to use some of its advanced [parameters](https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/master/Docs/Parameters.md), such as [Variance Boost](https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/master/Docs/Appendix-Variance-Boost.md).\
+Let's say you selected the `libsvtav1` encoder, and you wish to change its advanced [parameters](https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/master/Docs/Parameters.md), such as [Variance Boost](https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/master/Docs/Appendix-Variance-Boost.md) (variance boost is enabled by default by the script).\
 You can use `-params` like so:\
-`-params enable-variance-boost=1:variance-boost-strength=1`\
-This will correctly pass `-svtav1-params enable-variance-boost=1:variance-boost-strength=1` to FFmpeg.
+`-params variance-boost-strength=3:variance-octile=4`\
+This will correctly pass `-svtav1-params variance-boost-strength=3:variance-octile=4` to FFmpeg.
 
 If encoders add their own "Extra FFmpeg parameters" which use the `-<encoder>-params` option FF2ppress will merge any -params you pass. For example, when using [libx265](Encoders.md#libx265) the script automatically adds `-libx265-params no-slow-firstpass=1`, but you can still use `-params example-parameter=1` and your options will get merged with the script's options, resulting into: `-libx265-params no-slow-firstpass=1:example-parameter=1`. Since ffmpegs seems to deal with duplicate parameters by using the last added one, you can overwrite these parameters by simply adding them again with your desired value: `-params no-slow-firstpass=0` _which results into:_ `-libx265-params no-slow-firstpass=1:no-slow-firstpass=0`, which will disable [no-slow-firstpass](https://x265.readthedocs.io/en/master/cli.html#cmdoption-slow-firstpass)
 

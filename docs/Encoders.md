@@ -30,6 +30,7 @@ Encodes videos in the AV1 format.
 
 Valid presets: `11` through `0`, where 0 is the slowest and 11 is the fastest\
 Default preset (if no preset is specified): `5`
+Extra FFmpeg parameters: `-svtav1-params tf-strength=0:enable-variance-boost=1`
 
 ## libaom-av1
 Encodes videos in the AV1 format.
