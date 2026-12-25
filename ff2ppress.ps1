@@ -208,8 +208,8 @@ $EncoderPresetInfo = @{
     "h264_amf" = @{ Valid = "speed","balanced","quality","high_quality"; Default = "high_quality" }
     "av1_amf" = @{ Valid = "speed","balanced","quality","high_quality"; Default = "high_quality" }
 
-    "libaom-av1" = @{ Valid = 0 .. 8; Default = "8"; UsesCpuUsed = $true; EncParamsCompatible = $true; DefaultExtraArgs = @("-row-mt", "1") }
-    "libvpx-vp9" = @{ Valid = -8 .. 8; Default = "4"; UsesCpuUsed = $true; DefaultExtraArgs = @("-row-mt", "1") }
+    "libaom-av1" = @{ Valid = 0 .. 8; Default = "8"; UsesCpuUsed = $true; EncParamsCompatible = $true }
+    "libvpx-vp9" = @{ Valid = -8 .. 8; Default = "4"; UsesCpuUsed = $true }
 }
 $EncoderInfo = $EncoderPresetInfo[$VideoEncoder]
 

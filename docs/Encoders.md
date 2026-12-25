@@ -36,8 +36,7 @@ Extra FFmpeg parameters: `-svtav1-params tf-strength=0:enable-variance-boost=1`
 Encodes videos in the AV1 format.
 
 Valid presets: `8` through `0`, where 0 is the slowest and 8 is the fastest\
-Default preset (if no preset is specified): `8`\
-Extra FFmpeg parameters: `-row-mt 1`
+Default preset (if no preset is specified): `8`
 
 > [!IMPORTANT]
 > It is recommended to use libsvtav1 instead of libaom-av1
@@ -49,8 +48,7 @@ Extra FFmpeg parameters: `-row-mt 1`
 Encodes videos in the VP9 format.
 
 Valid presets: `8` through `-8`, where -8 is the slowest and 4 is the fastest*\
-Default preset (if no preset is specified): `4`\
-Extra FFmpeg parameters: `-row-mt 1`
+Default preset (if no preset is specified): `4`
 
 > [!IMPORTANT]
 > *With 2-pass enabled, libvpx-vp9 is actually slower on presets 5 and above, so it's not recommended to use them.
