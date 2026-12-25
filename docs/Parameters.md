@@ -108,7 +108,7 @@ If encoders add their own "Extra FFmpeg parameters" which use the `-<encoder>-pa
 ### -TargetVideoHeight (Alias: -h) & -TargetVideoWidth (Alias: -w)
 **Default:** `-1` (does not rescale the video)
 
-Set a video height or width in pixels to rescale the video.
+Set a video height or width in pixels to rescale the video. Since this uses ffmpeg's [scale](https://ffmpeg.org/ffmpeg-filters.html#scale-1) video filter, values can also be negative numbers such as any `-n` (keeps the aspect ratio and makes the calculated side divisible by `n`)
 
 **Example:**\
 You can use either `-h` or `-w`, and the unset value will scale correctly to keep the aspect ratio of the video.
