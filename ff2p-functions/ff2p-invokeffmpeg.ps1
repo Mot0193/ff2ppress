@@ -92,38 +92,34 @@ function Invoke-FFmpeg {
             $null = $FFmpeg_Process.Start()
             $FFmpeg_Process.BeginErrorReadLine()
 
-            $HighestCurrentTime = 0
-            while (-not $FFmpeg_Process.StandardOutput.EndOfStream){
+            $UseFrames = $Frames.Value -gt 0 # $Frames.Value starts out at 0 for the 1st pass, but it can also be 0 if the 1st pass failed to record any frames (for example when libaom-av1 is used). In this case, we can fallback to using out_time_ms as the $CurrentTime 
+            $EndTime = if ($UseFrames) { $Frames.Value } else { $VideoDuration }
+            $CurrentTime = 0
+
+            while (-not $FFmpeg_Process.StandardOutput.EndOfStream) {
                 $StdOut_Line = $FFmpeg_Process.StandardOutput.ReadLine()
                 #Write-Host "`n$StdOut_Line P$PassNumber"
-                if ([string]::IsNullOrEmpty($StdOut_Line)) { continue }
-                
-                if ($PassNumber -le 1){
-                    if ($StdOut_Line -match "^frame=(.*)"){
-                        # ffmpeg's out_time is often inaccurate for the final (2nd) pass, causing the reported time to jump backwards (see below). Its also inconsistent when trimming a video (e.g when trimming from the 5th second to the 10th: pass1's out_time correctly starts from 0 and goes to 5 seconds, but on pass 2 out_time starts from 5 and goes to 10)
-                        # during the 1st pass, take note of how many frames were been encoded in total. The amount frames the video has will be used as a substitute for out_time on pass 2.
-                        $Frames.Value = $Matches[1]
-                    }
-                    if (($StdOut_Line -match "^out_time_ms=(.*)") -and -not($Matches[1] -eq "N/A")){
-                        #Write-Host "`n$StdOut_Line"
-                        $CurrentTime = $Matches[1] / 1000000
 
-                        # ffmpeg's out_time is not always accurate, sometimes the out_time jumps backwards, which makes the progress bar also jump. HighestCurrentTime keeps track of the highest seen time, to at least make the progress bar freeze rather than go backwards
-                        # with software encoders, the 1st pass doesnt seem to have this issue. Pass 2 gets around this issue entirely by using the frames recorded from pass 1 (see above). From testing this issue should only be noticeable when using software encoders, which dont have a "1st pass" where we can record the number of frames from.
-                        if (-not($CurrentTime -gt $HighestCurrentTime)){
-                            $CurrentTime = $HighestCurrentTime
-                        } else { $HighestCurrentTime = $CurrentTime }
-
-                        Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $VideoDuration -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
-                    }
-                }
-                if ($PassNumber -ge 2){
-                    if (-not $null -eq $Frames){
-                        if ($StdOut_Line -match "^frame=(.*)"){
-                            $FramesP2 = $Matches[1]
-                            # Write-ConsoleProgressBar doesnt care that currenttime and endtime arent technically video durations in seconds. Using the current encoded frames and the maximum amount of frames known from pass1 will have the same effect.
-                            Write-ConsoleProgressBar -CurrentTime $FramesP2 -EndTime $Frames -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
+                switch -Regex ($StdOut_Line){
+                    '^out_time_ms=(\d+)' {
+                        # ffmpeg's out_time is not always accurate, sometimes the out_time jumps backwards, which makes the progress bar also jump. Using [math]::Max only keeps the highest seen out_time to at least make the progress bar freeze rather than go backwards
+                                
+                        if (-not $UseFrames) {
+                            $CurrentTime = [math]::Max($CurrentTime, $Matches[1] / 1000000)
                         }
+                    }
+                    '^frame=\s*(\d+)' {
+                        # ffmpeg's out_time is often inaccurate for the final (2nd) pass, causing the reported time to jump backwards. Its also inconsistent when trimming a video (e.g when trimming from the 5th second to the 10th: pass1's out_time correctly starts from 0 and goes to 5 seconds, but on pass 2 out_time starts from 5 and goes to 10)
+                        # during the 1st pass, take note of how many frames were been encoded in total. The amount frames the video has will be used as a substitute for out_time on pass 2.
+
+                        if ($PassNumber -eq 1) { $Frames.Value = [int]$Matches[1] } # on the 1st pass just pass record frames
+                        elseif ($PassNumber -eq 2 -and $UseFrames) { $CurrentTime = [int]$Matches[1] } # on the 2nd pass, if the 1st pass successfully recorded the max frames ($Frames.Value isnt 0), use the current encded frames as the current time
+                    }
+                    '^progress=' {
+                        # ffmpeg stats ends with this line, so only redraw the progress bar once per update
+                        #Write-Debug "`nBar endtime: $EndTime"
+                        #Write-Debug "Bar currenttime: $CurrentTime"
+                        Write-ConsoleProgressBar -CurrentTime $CurrentTime -EndTime $EndTime -PassNumber $PassNumber -Pass1Stopwatch $Pass1Stopwatch -Pass2Stopwatch $Pass2Stopwatch
                     }
                 }
             }
