@@ -1,7 +1,6 @@
 function Get-VideoBitrate {
     param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$Video,
+        [Parameter(Mandatory)]$Video,
         [int]$VideoStream,
         [double]$VideoDuration,
         [string]$NullDevice
@@ -32,8 +31,7 @@ function Get-VideoBitrate {
 
 function Get-AudioBitrate {
     param(
-        [Parameter(Mandatory)]
-        [System.Collections.Generic.List[string]]$Video,
+        [Parameter(Mandatory)]$Video,
         [int]$AudioStream,
         [double]$VideoDuration,
         [string]$NullDevice
@@ -65,7 +63,7 @@ function Get-AudioBitrate {
 
 function Get-VideoDuration {
     param(
-        [Parameter(Mandatory)][System.Collections.Generic.List[string]]$Video,
+        [Parameter(Mandatory)]$Video,
         [int]$VideoStream = 0,
         [string]$NullDevice
     )
@@ -138,4 +136,37 @@ function ConvertTo-Seconds {
             throw "Invalid timestamp format: $Timestamp"
         }
     }
+}
+function Get-AutoTiles {
+    param(
+        [Parameter(Mandatory)][int]$VideoHeight,
+        [Parameter(Mandatory)][int]$VideoWidth,
+        [Parameter(Mandatory)][ref]$ResultingColumnLog2,
+        [Parameter(Mandatory)][ref]$ResultingRowLog2,
+        [int]$TargetPPT = 2000000
+    )
+    $ResultingColumnLog2.Value = 0
+    $ResultingRowLog2.Value = 0
+
+    $CurrentPPT = $VideoHeight * $VideoWidth
+    $CurrentTileAspectRatio = $VideoWidth / $VideoHeight
+    if ($VideoHeight -gt $VideoWidth) {
+        # a lower than 1 ColumnSplitRatio prioritizes having more columns than rows. For svtav1 especially this seems to be the general recommendation. Though im assuming for vertical videos having more rows than columns would be better, hence why im setting the ColumnSplitRatio to 2 for vertical videos
+        $ColumnSplitRatio = 2 } 
+    else { $ColumnSplitRatio = 0.5 } 
+
+    while ($CurrentPPT -ge ($TargetPPT * 4/3)){
+        if ($CurrentTileAspectRatio -gt $ColumnSplitRatio){
+            $ResultingColumnLog2.Value++
+            $CurrentTileAspectRatio = $CurrentTileAspectRatio / 2
+        }
+        else {
+            $ResultingRowLog2.Value++
+            $CurrentTileAspectRatio = $CurrentTileAspectRatio * 2  
+        }
+        $CurrentPPT = $CurrentPPT / 2
+    }
+
+    #Write-Debug "ResultingColumnLog2: $($ResultingColumnLog2.Value)"
+    #Write-Debug "ResultingRowLog2: $($ResultingRowLog2.Value)"
 }

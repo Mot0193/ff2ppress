@@ -198,7 +198,7 @@ if ($TargetVideoBitrate_kbps -le 0) {
 $EncoderPresetInfo = @{
     "libx265"    = @{ Valid = "ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow","placebo"; Default = "medium"; EncParamsCompatible = $true; DefaultExtraArgs = @("-x265-params", "no-slow-firstpass=1") }
     "libx264"    = @{ Valid = "ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow","placebo"; Default = "slower"; EncParamsCompatible = $true }
-    "libsvtav1"  = @{ Valid = 0 .. 11; Default = "5"; EncParamsCompatible = $true; DefaultExtraArgs = @("-svtav1-params", "tf-strength=0:enable-variance-boost=1")}
+    "libsvtav1"  = @{ Valid = 0 .. 11; Default = "5"; EncParamsCompatible = $true; DefaultExtraArgs = @("-svtav1-params", "tf-strength=0:enable-variance-boost=1"); MaxTilesColRow = 4,6 }
 
     "hevc_nvenc" = @{ Valid = "p1","p2","p3","p4","p5","p6","p7"; Default = "p7"; Skip1Pass = $true; DefaultExtraArgs = @("-multipass", "fullres") }
     "h264_nvenc" = @{ Valid = "p1","p2","p3","p4","p5","p6","p7"; Default = "p7"; Skip1Pass = $true; DefaultExtraArgs = @("-multipass", "fullres") }
@@ -208,7 +208,7 @@ $EncoderPresetInfo = @{
     "h264_amf" = @{ Valid = "speed","balanced","quality","high_quality"; Default = "high_quality" }
     "av1_amf" = @{ Valid = "speed","balanced","quality","high_quality"; Default = "high_quality" }
 
-    "libaom-av1" = @{ Valid = 0 .. 8; Default = "8"; UsesCpuUsed = $true; EncParamsCompatible = $true }
+    "libaom-av1" = @{ Valid = 0 .. 8; Default = "8"; UsesCpuUsed = $true; EncParamsCompatible = $true; MaxTilesColRow = 6,6 }
     "libvpx-vp9" = @{ Valid = -8 .. 8; Default = "4"; UsesCpuUsed = $true }
 }
 $EncoderInfo = $EncoderPresetInfo[$VideoEncoder]
@@ -372,6 +372,36 @@ while (1){
             $FFmpegArg_Pass2.AddRange([string[]]$EncoderInfo.DefaultExtraArgs)
         }
 
+        if ($EncoderInfo.ContainsKey("MaxTilesColRow")) {
+            # instead of trying to recreate ffmpeg's resolution calculation when using negative values for the scale filter (such as -1, -2, -n), just use the scale filter on a single frame. The framecrc format prints a "#dimensions 0:" value, which we can yoink
+            # is doing this slower than just calculating the resolution myself? most likely. but im lazy
+            $output = ffmpeg -v error -i $InputVideo -map "0:v:$InputVideoStream" -vf "scale=${TargetVideoWidth}:${TargetVideoHeight}" -frames:v 1 -f framecrc -
+
+            if ($LASTEXITCODE -eq 0 -and "$output" -match '#dimensions 0: (\d+)x(\d+)') {
+
+                [int]$TargetColumnLog2 = 0
+                [int]$TargetRowLog2 = 0
+                Get-AutoTiles ([int]$Matches[2]) ([int]$Matches[1]) ([ref]$TargetColumnLog2) ([ref]$TargetRowLog2)
+
+                $TargetColumnLog2 = [math]::Min($TargetColumnLog2, $EncoderInfo.MaxTilesColRow[0])
+                $TargetRowLog2 = [math]::Min($TargetRowLog2, $EncoderInfo.MaxTilesColRow[1])
+
+                Write-Information "Using tile-columns $TargetColumnLog2 and Using tile-rows $TargetRowLog2 for $VideoEncoder."
+
+                if ($VideoEncoder -eq "libsvtav1"){
+                    $FFmpegArg_Pass1.AddRange( [string[]]@("-svtav1-params", "tile-columns=${TargetColumnLog2}:tile-rows=${TargetRowLog2}") )
+                    $FFmpegArg_Pass2.AddRange( [string[]]@("-svtav1-params", "tile-columns=${TargetColumnLog2}:tile-rows=${TargetRowLog2}") )
+                }
+                else {
+                    $FFmpegArg_Pass1.AddRange( [string[]]@("-tile-columns", $TargetColumnLog2, "-tile-rows", $TargetRowLog2) )
+                    $FFmpegArg_Pass2.AddRange( [string[]]@("-tile-columns", $TargetColumnLog2, "-tile-rows", $TargetRowLog2) )
+                }
+            }
+            else {
+                Write-Warning "Could not determine the output resolution of the video. Automatic tiles won't be used."
+            }
+        }
+
         $FFmpegArg_Pass1.AddRange( [string[]]@("-map", "0:v:$InputVideoStream") )
         $FFmpegArg_Pass2.AddRange( [string[]]@("-map", "0:v:$InputVideoStream") )
 
@@ -441,12 +471,14 @@ while (1){
             # Convert-MergeableAliases "normalizes" mergable arguments, so Merge-FfmpegDuplicateArgs wont have to worry about aliases (e.g "-filter:v" AND "-vf")
             Convert-MergeableAliases $FFmpegArg_Pass1 $FFmpegMergeableAliasMap
             Convert-MergeableAliases $FFmpegArg_Pass2 $FFmpegMergeableAliasMap
-
-
-            # merge video and audio filters. In this case the script's own "scale" video filters will get merged with any user-selected filters
-            Merge-FfmpegDuplicateArgs $FFmpegArg_Pass1 @("-vf", "-af")
-            Merge-FfmpegDuplicateArgs $FFmpegArg_Pass2 @("-vf", "-af")
         }
+
+        # Merge video/audio filters and encoder parameters. This merges any options which were added by the script (even if multiple instances were added), as well as any user-selected filters via $RemainingFFmpegUserArguments
+        Merge-FfmpegDuplicateArgs $FFmpegArg_Pass1 @("-vf", "-af")
+        Merge-FfmpegDuplicateArgs $FFmpegArg_Pass1 @("-svtav1-params", "-aom-params", "-x264-params", "-x265-params") ":"
+
+        Merge-FfmpegDuplicateArgs $FFmpegArg_Pass2 @("-vf", "-af")
+        Merge-FfmpegDuplicateArgs $FFmpegArg_Pass2 @("-svtav1-params", "-aom-params", "-x264-params", "-x265-params") ":"
 
         $FFmpegArg_Pass1.AddRange( [string[]]@("-f", "null", $NullDevice) )
         $FFmpegArg_Pass2.Add($FinalOutputFile)
@@ -565,7 +597,7 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $PassLogDir
 if ($EncodingAttempts -gt 1) { Write-Host ("Attempt $EncodingAttempts took $($EncodeAttempt_Stopwatch.Elapsed.ToString('hh\:mm\:ss')) (hh:mm:ss)") }
 
 Write-Host ("Encoding took $($EncodeTotal_Stopwatch.Elapsed.ToString('hh\:mm\:ss')) (hh:mm:ss) in total")
-Write-Host ("Output file size is {0:F2} MiB" -f $ResultingVideoSize_MiB)
+Write-Information ("Output file size is {0:F2} MiB" -f $ResultingVideoSize_MiB)
 
 Write-Host "=== === === Video Done! === === ==="
 return $FinalOutputFile # return the output file path for other programs or scripts which use ff2ppress
