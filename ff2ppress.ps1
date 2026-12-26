@@ -386,7 +386,7 @@ while (1){
                 $TargetColumnLog2 = [math]::Min($TargetColumnLog2, $EncoderInfo.MaxTilesColRow[0])
                 $TargetRowLog2 = [math]::Min($TargetRowLog2, $EncoderInfo.MaxTilesColRow[1])
 
-                Write-Information "Using tile-columns $TargetColumnLog2 and Using tile-rows $TargetRowLog2 for $VideoEncoder."
+                Write-Information "Using tile-columns $TargetColumnLog2 and tile-rows $TargetRowLog2 for $VideoEncoder (unless overwritten by user)."
 
                 if ($VideoEncoder -eq "libsvtav1"){
                     $FFmpegArg_Pass1.AddRange( [string[]]@("-svtav1-params", "tile-columns=${TargetColumnLog2}:tile-rows=${TargetRowLog2}") )
