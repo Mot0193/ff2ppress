@@ -9,7 +9,8 @@ function Write-ConsoleProgressBar {
         [int]$BarWidth = 40,
         [char]$Empty_Fill = " ",
         [char]$PassOne_Fill = "░",
-        [char]$PassTwo_Fill = "▓"
+        [char]$PassTwo_Fill = "▓",
+        [char]$Loading_Fill = "▒"
     )
 
     $PercentageCompleteRatio = [math]::Clamp($($CurrentTime / $EndTime), 0.0, 1.0)
@@ -21,32 +22,45 @@ function Write-ConsoleProgressBar {
     # the percentage can vary between 1 and 3 characters (1-9%; 10-99%; 100%). This adds spaces so the percentage string is always 3 characters long, so everything stays aligned and looking nice
     $PrintPercentage = $PercentageComplete + [string]' ' * (3 - $PercentageComplete.Length)
 
-    try {
-        $Pass1ElapsedTimestamp = $Pass1Stopwatch.Elapsed.ToString('hh\:mm\:ss')
-    }
-    catch {
-        $Pass1ElapsedTimestamp = "N/A"
-    }
+    try { $Pass1ElapsedTimestamp = $Pass1Stopwatch.Elapsed.ToString('hh\:mm\:ss') }
+    catch { $Pass1ElapsedTimestamp = "N/A" }
 
-    try {
-        $Pass2ElapsedTimestamp = $Pass2Stopwatch.Elapsed.ToString('hh\:mm\:ss')
-    }
-    catch {
-        $Pass2ElapsedTimestamp = "N/A"
-    }
+    try { $Pass2ElapsedTimestamp = $Pass2Stopwatch.Elapsed.ToString('hh\:mm\:ss') }
+    catch { $Pass2ElapsedTimestamp = "N/A" }
 
-
+    $BackgroundFill = $Empty_Fill
+    $CurrentPassStopwatch = $Pass2Stopwatch
     switch ($PassNumber){
         0 {
             # pass 0 is used for pass 2, but if pass 1 was skipped. For example when NVENC encoders are used
-            $ProgressBar = ([string]$PassTwo_Fill * $SegmentsFilled) + ([string]$Empty_Fill * $SegmentsEmpty)
+            $ForegroundFill = $PassTwo_Fill
         }
         1 {
-            $ProgressBar = ([string]$PassOne_Fill * $SegmentsFilled) + ([string]$Empty_Fill * $SegmentsEmpty)
+            $ForegroundFill = $PassOne_Fill
+            $CurrentPassStopwatch = $Pass1Stopwatch
         }
         2 {
-            $ProgressBar = ([string]$PassTwo_Fill * $SegmentsFilled) + ([string]$PassOne_Fill * $SegmentsEmpty)
+            $BackgroundFill = $PassOne_Fill
+            $ForegroundFill = $PassTwo_Fill
         }
+    }
+
+    if ($CurrentTime -eq 0 -and $CurrentPassStopwatch.Elapsed.Seconds -gt 2){
+        # dont immediately draw this animation. Wait 2 seconds to make sure CurrentTime is actually "stuck" at 0
+        $LoadFillWidth = [math]::Max(1, [math]::Floor($BarWidth / 5))
+
+        $TimePosition = [math]::Floor($CurrentPassStopwatch.Elapsed.TotalMilliseconds / 100) % $BarWidth
+
+        $Chars = ([string]$BackgroundFill * $BarWidth).ToCharArray()
+
+        for ($i = 0; $i -lt $LoadFillWidth; $i++) {
+            $Chars[($TimePosition + $i) % $BarWidth] = $Loading_Fill
+        }
+
+        $ProgressBar = -join $Chars
+    }
+    else {
+        $ProgressBar = ([string]$ForegroundFill * $SegmentsFilled) + ([string]$BackgroundFill * $SegmentsEmpty)
     }
 
     Write-Host -NoNewline ("`r{0}▏{1}% | Pass 1: {2} | Pass 2: {3}" -f $ProgressBar, $PrintPercentage, $Pass1ElapsedTimestamp, $Pass2ElapsedTimestamp)
