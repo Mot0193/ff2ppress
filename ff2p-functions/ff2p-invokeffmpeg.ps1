@@ -44,17 +44,24 @@ function Write-ConsoleProgressBar {
             $ForegroundFill = $PassTwo_Fill
         }
     }
-
-    if ($CurrentTime -eq 0 -and $CurrentPassStopwatch.Elapsed.Seconds -gt 2){
-        # dont immediately draw this animation. Wait 2 seconds to make sure CurrentTime is actually "stuck" at 0
+    
+    if ($CurrentTime -eq 0 -and $CurrentPassStopwatch.Elapsed.TotalSeconds -gt 2){
+        # Dont immediately draw this animation. Wait 2 seconds to make sure CurrentTime is actually "stuck" at 0
+        # "Loading" animation if the current time is stuck at 0. This can trigger for encoders which dont report any ffmpeg stats (such as libaom-av1 for the 1st pass), or it can happen naturally on other encoders with a very slow preset
         $LoadFillWidth = [math]::Max(1, [math]::Floor($BarWidth / 5))
 
-        $TimePosition = [math]::Floor($CurrentPassStopwatch.Elapsed.TotalMilliseconds / 100) % $BarWidth
+        $HeadPosition = [math]::Floor(($CurrentPassStopwatch.Elapsed.TotalMilliseconds - 3000) / 100) % ($BarWidth + $LoadFillWidth * 2) # the "head" (end) of the scrolling block
+        # - 3000ms so we can account for the delay between this timer starting, and when it is currently read. This helps make the "load" block begin at the start of the bar. Its not perfect but good enough
+        # Divide the elapsed time by 100ms to make the dividend of the modulo smaller, which in terms "slows down" the block by making it's jump steps smaller
+        # Multiplying $LoadFillWidth by 2 makes the block begins/ends more "off screen" so it doesnt immediately begin at the start once it fully gets off screen
 
         $Chars = ([string]$BackgroundFill * $BarWidth).ToCharArray()
 
         for ($i = 0; $i -lt $LoadFillWidth; $i++) {
-            $Chars[($TimePosition + $i) % $BarWidth] = $Loading_Fill
+            $StartPosition = $HeadPosition - $i
+            if ($StartPosition -ge 0 -and $StartPosition -lt $BarWidth){
+                $Chars[$StartPosition] = $Loading_Fill
+            }
         }
 
         $ProgressBar = -join $Chars
@@ -64,7 +71,6 @@ function Write-ConsoleProgressBar {
     }
 
     Write-Host -NoNewline ("`r{0}▏{1}% | Pass 1: {2} | Pass 2: {3}" -f $ProgressBar, $PrintPercentage, $Pass1ElapsedTimestamp, $Pass2ElapsedTimestamp)
-    #Write-Host -NoNewline ("`r{0}▏{1}% Pass {2}" -f $ProgressBar, $PrintPercentage, $PassNumber)
 }
 
 function Invoke-FFmpeg {
