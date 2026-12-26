@@ -29,17 +29,17 @@ Default preset (if no preset is specified): `slower`
 Encodes videos in the AV1 format.
 
 Valid presets: `11` through `0`, where 0 is the slowest and 11 is the fastest\
-Default preset (if no preset is specified): `5`
+Default preset (if no preset is specified): `5`\
 Extra FFmpeg parameters: `-svtav1-params tf-strength=0:enable-variance-boost=1:tile-columns=N:tile-rows=N`*
 
 > [!NOTE]
-> *FF2ppress implements it's own automatic tiling behavior for libsvtav1 and  libaom-av1. Number of tiles can vary depending on the output video resolution. As a reminder, you can always overwrite the script's automatic parameters, in this case by adding your own `-svtav1-params tile-columns=0:tile-rows=0` to disable tiles.
+> *FF2ppress implements it's own automatic tiling behavior for libsvtav1 and  libaom-av1. Number of tiles can vary depending on the output video resolution. As a reminder, you can always overwrite the script's automatic parameters, in this case by [adding your own](Parameters.md#passing-other-ffmpeg-arguments) `-svtav1-params tile-columns=0:tile-rows=0` to disable tiles (or using [-params](Parameters.md#-encoderparameters-alias--params)).
 
 ## libaom-av1
 Encodes videos in the AV1 format.
 
 Valid presets: `8` through `0`, where 0 is the slowest and 8 is the fastest\
-Default preset (if no preset is specified): `8`
+Default preset (if no preset is specified): `8`\
 Extra FFmpeg parameters: `-tile-columns N -tile-rows N`*
 
 > [!IMPORTANT]
@@ -49,7 +49,7 @@ Extra FFmpeg parameters: `-tile-columns N -tile-rows N`*
 > Libaom-av1 doesn't actually have "presets", instead it uses a "cpu-used" parameter. For the purposes of this script "cpu-used" can be considered a preset, so you can use FF2ppress's -cvpreset parameter with the mentioned valid presets.
 
 > [!NOTE]
-> *FF2ppress implements it's own automatic tiling behavior for libsvtav1 and  libaom-av1. Number of tiles can vary depending on the output video resolution. As a reminder, you can always overwrite the script's automatic parameters, in this case by adding your own `-tile-columns 0 -tile-rows 0` to disable tiles.
+> *FF2ppress implements it's own automatic tiling behavior for libsvtav1 and  libaom-av1. Number of tiles can vary depending on the output video resolution. As a reminder, you can always overwrite the script's automatic parameters, in this case by [adding your own](Parameters.md#passing-other-ffmpeg-arguments) `-tile-columns 0 -tile-rows 0` to disable tiles.
 
 ## libvpx-vp9
 Encodes videos in the VP9 format.
